@@ -54,6 +54,19 @@ workflows:
             cp icon-1024.png "$ICON_DIR/AppIcon-512@2x.png"
             echo "App-Icon kopiert: $ICON_DIR/AppIcon-512@2x.png"
           fi
+          SPLASH_DIR="ios/App/App/Assets.xcassets/Splash.imageset"
+          if [ -d "$SPLASH_DIR" ]; then
+            python3 -c '
+          import glob, zlib, struct
+          def chunk(t, d): return struct.pack(">I", len(d)) + t + d + struct.pack(">I", zlib.crc32(t + d) & 0xffffffff)
+          w, h = 64, 64
+          raw = b"".join(b"\x00" + b"\x0b\x0b\x0c" * w for _ in range(h))
+          png = b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 2, 0, 0, 0)) + chunk(b"IDAT", zlib.compress(raw)) + chunk(b"IEND", b"")
+          for p in glob.glob("ios/App/App/Assets.xcassets/Splash.imageset/*.png"):
+              open(p, "wb").write(png)
+              print("Dark Splash gesetzt:", p)
+          '
+          fi
 
       - name: Xcode-Projekt als ZIP sichern
         script: zip -r MacroLog-Xcode-Project.zip ios/
