@@ -4,10 +4,10 @@
   "private": true,
   "description": "MacroLog – Food-Tracker PWA verpackt als native iOS-App via Capacitor",
   "dependencies": {
-    "@capacitor/core": "^7.0.0",
-    "@capacitor/ios": "^7.0.0"
+    "@capacitor/core": "^8.5.0",
+    "@capacitor/ios": "^8.5.0"
   },
   "devDependencies": {
-    "@capacitor/cli": "^7.0.0"
+    "@capacitor/cli": "^8.5.0"
   }
 }
