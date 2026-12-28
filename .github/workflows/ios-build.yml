@@ -30,6 +30,10 @@ jobs:
         run: |
           npx cap add ios --packagemanager SPM
           npx cap sync ios
+          sed -i '' 's/IPHONEOS_DEPLOYMENT_TARGET = 14\.0;/IPHONEOS_DEPLOYMENT_TARGET = 15.0;/g' ios/App/App.xcodeproj/project.pbxproj
+          if [ -f ios/App/CapApp-SPM/Package.swift ]; then
+            sed -i '' 's/\.iOS(\.v14)/.iOS(.v15)/g' ios/App/CapApp-SPM/Package.swift
+          fi
 
       - name: Info.plist Berechtigungen & Dark Mode setzen
         run: |
@@ -61,6 +65,19 @@ jobs:
             cp icon-1024.png "$ICON_DIR/AppIcon-512@2x.png"
             echo "App-Icon kopiert: $ICON_DIR/AppIcon-512@2x.png"
           fi
+          SPLASH_DIR="ios/App/App/Assets.xcassets/Splash.imageset"
+          if [ -d "$SPLASH_DIR" ]; then
+            python3 -c '
+          import glob, zlib, struct
+          def chunk(t, d): return struct.pack(">I", len(d)) + t + d + struct.pack(">I", zlib.crc32(t + d) & 0xffffffff)
+          w, h = 64, 64
+          raw = b"".join(b"\x00" + b"\x0b\x0b\x0c" * w for _ in range(h))
+          png = b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 2, 0, 0, 0)) + chunk(b"IDAT", zlib.compress(raw)) + chunk(b"IEND", b"")
+          for p in glob.glob("ios/App/App/Assets.xcassets/Splash.imageset/*.png"):
+              open(p, "wb").write(png)
+              print("Dark Splash gesetzt:", p)
+          '
+          fi
 
       - name: Xcode-Projekt als ZIP sichern
         run: |
@@ -90,6 +107,7 @@ jobs:
             -configuration Release \
             -destination "generic/platform=iOS" \
             -derivedDataPath "$PWD/DerivedData" \
+            IPHONEOS_DEPLOYMENT_TARGET=15.0 \
             CODE_SIGN_IDENTITY="" \
             CODE_SIGNING_REQUIRED=NO \
             CODE_SIGNING_ALLOWED=NO
