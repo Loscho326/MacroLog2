@@ -1,0 +1,16 @@
+{
+  "appId": "com.macrolog.app",
+  "appName": "MacroLog",
+  "webDir": "www",
+  "backgroundColor": "#0b0b0c",
+  "ios": {
+    "contentInset": "never",
+    "preferredContentMode": "mobile",
+    "backgroundColor": "#0b0b0c",
+    "allowsLinkPreview": false
+  },
+  "server": {
+    "iosScheme": "capacitor",
+    "hostname": "localhost"
+  }
+}
