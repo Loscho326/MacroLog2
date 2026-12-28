@@ -1,0 +1,113 @@
+name: Build iOS App (MacroLog)
+
+on:
+  push:
+    branches: [main, master]
+  workflow_dispatch:
+
+jobs:
+  build-ios:
+    runs-on: macos-latest
+
+    steps:
+      - name: Repository auschecken
+        uses: actions/checkout@v4
+
+      - name: Node.js einrichten
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Web-Dateien für Capacitor vorbereiten
+        run: |
+          mkdir -p www
+          cp index.html zxing.min.js manifest.webmanifest icon-192.png icon-512.png apple-touch-icon.png www/
+
+      - name: Capacitor-Abhängigkeiten installieren
+        run: npm install --no-audit --no-fund
+
+      - name: Xcode-Projekt generieren (Capacitor SPM)
+        run: |
+          npx cap add ios --packagemanager SPM
+          npx cap sync ios
+
+      - name: Info.plist Berechtigungen & Dark Mode setzen
+        run: |
+          PLIST="ios/App/App/Info.plist"
+          set_plist() {
+            local key="$1"
+            local type="$2"
+            local val="$3"
+            /usr/libexec/PlistBuddy -c "Set :${key} '${val}'" "$PLIST" 2>/dev/null \
+              || /usr/libexec/PlistBuddy -c "Add :${key} ${type} '${val}'" "$PLIST"
+          }
+          set_plist "NSCameraUsageDescription" "string" "MacroLog benötigt Zugriff auf die Kamera, um Barcodes zu scannen und Lebensmittelfotos aufzunehmen."
+          set_plist "NSPhotoLibraryUsageDescription" "string" "MacroLog benötigt Zugriff auf deine Fotos, um Bilder für Lebensmittel auszuwählen."
+          set_plist "NSPhotoLibraryAddUsageDescription" "string" "MacroLog benötigt Zugriff, um aufgenommene Fotos zu speichern."
+          set_plist "UIUserInterfaceStyle" "string" "Dark"
+          /usr/libexec/PlistBuddy -c "Set :ITSAppUsesNonExemptEncryption false" "$PLIST" 2>/dev/null \
+            || /usr/libexec/PlistBuddy -c "Add :ITSAppUsesNonExemptEncryption bool false" "$PLIST"
+          /usr/libexec/PlistBuddy -c "Set :CFBundleDisplayName MacroLog" "$PLIST" 2>/dev/null \
+            || /usr/libexec/PlistBuddy -c "Add :CFBundleDisplayName string MacroLog" "$PLIST"
+
+      - name: App-Icon (1024x1024) einsetzen
+        run: |
+          ICON_DIR="ios/App/App/Assets.xcassets/AppIcon.appiconset"
+          TARGET_ICON=$(find "$ICON_DIR" -name "*.png" | head -n 1)
+          if [ -n "$TARGET_ICON" ]; then
+            cp icon-1024.png "$TARGET_ICON"
+            echo "App-Icon ersetzt: $TARGET_ICON"
+          else
+            cp icon-1024.png "$ICON_DIR/AppIcon-512@2x.png"
+            echo "App-Icon kopiert: $ICON_DIR/AppIcon-512@2x.png"
+          fi
+
+      - name: Xcode-Projekt als ZIP sichern
+        run: |
+          zip -r MacroLog-Xcode-Project.zip ios/
+
+      - name: Xcode-Projekt-Artefakt hochladen
+        uses: actions/upload-artifact@v4
+        with:
+          name: MacroLog-Xcode-Project
+          path: MacroLog-Xcode-Project.zip
+
+      - name: Unsignierte iOS-App (.ipa) kompilieren
+        run: |
+          cd ios/App
+          if [ -d "App.xcworkspace" ]; then
+            TARGET_ARGS=(-workspace App.xcworkspace)
+          else
+            TARGET_ARGS=(-project App.xcodeproj)
+          fi
+
+          xcodebuild -resolvePackageDependencies "${TARGET_ARGS[@]}" -scheme App
+
+          xcodebuild build \
+            "${TARGET_ARGS[@]}" \
+            -scheme App \
+            -sdk iphoneos \
+            -configuration Release \
+            -destination "generic/platform=iOS" \
+            -derivedDataPath "$PWD/DerivedData" \
+            CODE_SIGN_IDENTITY="" \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGNING_ALLOWED=NO
+
+          APP_PATH="$PWD/DerivedData/Build/Products/Release-iphoneos/App.app"
+          if [ ! -d "$APP_PATH" ]; then
+            echo "Fehler: App.app wurde nicht gefunden unter $APP_PATH"
+            find "$PWD/DerivedData" -maxdepth 5 -name "*.app"
+            exit 1
+          fi
+
+          mkdir -p Payload
+          cp -r "$APP_PATH" Payload/
+          zip -r "$GITHUB_WORKSPACE/MacroLog-unsigned.ipa" Payload
+          rm -rf Payload
+
+      - name: IPA-Artefakt hochladen
+        uses: actions/upload-artifact@v4
+        with:
+          name: MacroLog-unsigned-ipa
+          path: MacroLog-unsigned.ipa
