@@ -5,7 +5,7 @@
 <title>MacroLog</title>
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <meta name="color-scheme" content="dark">
-<meta http-equiv="Content-Security-Policy" content="connect-src 'self' https://world.openfoodfacts.org https://api.openai.com https://api.mistral.ai; object-src 'none'; base-uri 'self'">
+<meta http-equiv="Content-Security-Policy" content="connect-src 'self' https://world.openfoodfacts.org https://api.openai.com https://api.mistral.ai https://generativelanguage.googleapis.com; object-src 'none'; base-uri 'self'">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black">
@@ -342,12 +342,13 @@ function clearShop(){if(pend==='clrs'){S.notes=S.notes.filter(n=>!(n.done&&n.l==
 /* ---------- Ziele ---------- */
 function viewGoals(){
   const g=S.goals,fld=(n,k,u)=>`<label>${n} (${u})<input inputmode="decimal" value="${g[k]}" onchange="S.goals.${k}=num(this.value);save()"></label>`;
-  const p=AI.provider==='mistral'?'mistral':'openai',isO=p==='openai',kVal=isO?AI.openaiKey:AI.mistralKey,mVal=isO?AI.openaiModel:AI.mistralModel,mDef=AI_DEF[isO?'openaiModel':'mistralModel'];
+  const p=['openai','mistral','gemini'].includes(AI.provider)?AI.provider:'openai',cfg=aiCfg();
+  const kField=p+'Key',mField=p+'Model',mDef=AI_DEF[mField],kPh=p==='openai'?'sk-…':p==='mistral'?'Mistral API-Key':'AIza…';
   return `<h1 class="big">Ziele</h1><div class="card">${fld('Kalorien','kcal','kcal')}${fld('Eiweiß','p','g')}${fld('Wasser','w','ml')}</div>
-  <h2>KI-Scanner</h2><div class="card"><label>Anbieter<select onchange="setAI('provider',this.value);render()"><option value="openai" ${isO?'selected':''}>ChatGPT (OpenAI)</option><option value="mistral" ${!isO?'selected':''}>Mistral</option></select></label>
-  <label>API-Key<input type="password" autocomplete="off" spellcheck="false" value="${esc(kVal)}" placeholder="${isO?'sk-…':'Mistral API-Key'}" oninput="setAI('${isO?'openaiKey':'mistralKey'}',this.value.trim())"></label>
-  <label>Modell<input autocomplete="off" spellcheck="false" value="${esc(mVal)}" placeholder="${mDef}" onchange="setAI('${isO?'openaiModel':'mistralModel'}',this.value.trim()||'${mDef}')"></label></div>
-  <p class="note">Die API-Keys bleiben nur lokal auf diesem Gerät und landen nicht im Backup. Beim KI-Scan werden Foto/Text direkt an ${isO?'OpenAI':'Mistral'} gesendet.</p>
+  <h2>KI-Scanner</h2><div class="card"><label>Anbieter<select onchange="setAI('provider',this.value);render()"><option value="openai" ${p==='openai'?'selected':''}>ChatGPT (OpenAI)</option><option value="mistral" ${p==='mistral'?'selected':''}>Mistral</option><option value="gemini" ${p==='gemini'?'selected':''}>Gemini (Google)</option></select></label>
+  <label>API-Key<input type="password" autocomplete="off" spellcheck="false" value="${esc(AI[kField]||'')}" placeholder="${kPh}" oninput="setAI('${kField}',this.value.trim())"></label>
+  <label>Modell<input autocomplete="off" spellcheck="false" value="${esc(AI[mField]||mDef)}" placeholder="${mDef}" onchange="setAI('${mField}',this.value.trim()||'${mDef}')"></label></div>
+  <p class="note">Die API-Keys bleiben nur lokal auf diesem Gerät und landen nicht im Backup. Beim KI-Scan werden Foto/Text direkt an ${cfg.vendor} gesendet.</p>
   <h2>Backup</h2><p class="note" id="bkinfo" style="margin-top:0">${bkText()}</p>
   <div class="card" style="padding:10px 16px"><button class="btn" style="margin:6px 0 0" onclick="shareBackup()">Backup als Datei teilen</button>
   <button class="btn" style="margin:8px 0 6px" onclick="$('#bkf').click()">Aus Datei wiederherstellen</button>
@@ -618,13 +619,18 @@ function animBars(){
     set(to);
   });
 }
-/* ---------- KI-Mahlzeiten-Scanner (ChatGPT / Mistral) ---------- */
-const AI_KEY='nt-ai',AI_DEF={provider:'openai',openaiKey:'',openaiModel:'gpt-4.1-mini',mistralKey:'',mistralModel:'mistral-small-latest'};
+/* ---------- KI-Mahlzeiten-Scanner (ChatGPT / Mistral / Gemini) ---------- */
+const AI_KEY='nt-ai',AI_DEF={provider:'openai',openaiKey:'',openaiModel:'gpt-4.1-mini',mistralKey:'',mistralModel:'mistral-small-latest',geminiKey:'',geminiModel:'gemini-2.5-flash'};
 let AI=Object.assign({},AI_DEF);
 try{const r=localStorage.getItem(AI_KEY);if(r)AI=Object.assign({},AI_DEF,JSON.parse(r)||{} )}catch(e){}
-if(AI.provider!=='mistral')AI.provider='openai';
+if(!['openai','mistral','gemini'].includes(AI.provider))AI.provider='openai';
 function setAI(k,v){AI[k]=v;try{localStorage.setItem(AI_KEY,JSON.stringify(AI))}catch(e){toast('KI-Einstellung konnte nicht gespeichert werden.')}}
-const aiCfg=()=>{const m=AI.provider==='mistral';return{p:m?'mistral':'openai',label:m?'Mistral':'ChatGPT',key:String(m?AI.mistralKey:AI.openaiKey).trim(),model:String((m?AI.mistralModel:AI.openaiModel)||(m?AI_DEF.mistralModel:AI_DEF.openaiModel)).trim(),url:m?'https://api.mistral.ai/v1/chat/completions':'https://api.openai.com/v1/chat/completions'}};
+const AI_PROV={
+  openai:{label:'ChatGPT',vendor:'OpenAI',url:'https://api.openai.com/v1/chat/completions'},
+  mistral:{label:'Mistral',vendor:'Mistral',url:'https://api.mistral.ai/v1/chat/completions'},
+  gemini:{label:'Gemini',vendor:'Google',url:'https://generativelanguage.googleapis.com/v1beta/openai/chat/completions'}
+};
+const aiCfg=()=>{const p=AI_PROV[AI.provider]?AI.provider:'openai',info=AI_PROV[p];return{p,label:info.label,vendor:info.vendor,key:String(AI[p+'Key']||'').trim(),model:String(AI[p+'Model']||AI_DEF[p+'Model']).trim(),url:info.url}};
 const AI_SYS='Du bist ein präziser Ernährungs-Assistent für eine deutsche Food-Tracker-App. Schätze die Nährwerte einer Mahlzeit aus Foto und/oder Textbeschreibung. Bei Nachfragen/Korrekturen aktualisiere die letzte Schätzung entsprechend. Antworte AUSSCHLIESSLICH mit gültigem JSON ohne Markdown-Fences in genau diesem Format: {"reply":"Kurze freundliche Antwort auf Deutsch (1-2 Sätze).","hasMeal":true,"name":"Kurzer Name der Mahlzeit","totalGrams":400,"kcal":550,"p":35,"c":50,"f":20,"su":5,"fi":6,"sa":1.5,"note":"Kurzer Hinweis zu Annahmen/Unsicherheit.","items":[{"name":"Zutat","g":180,"kcal":230,"p":5,"c":48,"f":1}]}. Die Werte kcal,p,c,f,su,fi,sa gelten für die GESAMTE Mahlzeit (nicht pro 100g). Falls kein Essen erkennbar ist oder eine allgemeine Frage gestellt wird, setze "hasMeal":false.';
 let aiChat=[],aiPendImg='',aiDraft='',aiBusy=false;
 const clamp=(v,max)=>{const n=Number(v);return isFinite(n)&&n>=0?+(Math.min(n,max)).toFixed(1):0};
@@ -711,6 +717,7 @@ async function sendAI(){
     if(!r.ok){
       let detail='';try{const ej=await r.json();detail=(ej&&ej.error&&(ej.error.message||ej.error))||''}catch(e){}
       if(r.status===401||r.status===403)throw new Error('API-Key ungültig oder ohne Berechtigung ('+r.status+').');
+      if(r.status===402)throw new Error('Kein Guthaben / API-Plan bei '+cfg.label+' aktiv (402).');
       if(r.status===404)throw new Error('Modell „'+cfg.model+'“ nicht gefunden.');
       if(r.status===429)throw new Error('Rate-Limit oder kein Guthaben bei '+cfg.label+'.');
       throw new Error('Fehler '+r.status+(detail?': '+String(detail).slice(0,120):''));
